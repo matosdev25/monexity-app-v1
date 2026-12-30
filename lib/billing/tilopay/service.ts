@@ -1,4 +1,5 @@
 import "server-only";
+import { registrationLink, repeatPilot } from "./repeat-guard";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { BillingCycle } from "@/lib/billing/types";
@@ -7,7 +8,7 @@ import { getTilopayConfig, getTilopayRemotePlanId } from "./config";
 import {
   buildProcessPaymentBody,
   buildTilopayExternalSubscriptionId,
-  isTilopayWebhookVerificationConfigured,
+
   type TilopayCustomer,
 } from "./core";
 import {
@@ -159,13 +160,6 @@ export async function startTilopayCheckout(input: {
   });
 }
 
-// La recurrencia solo se habilita cuando los webhooks recurrentes puedan
-// verificarse criptográficamente: sin eso, los cobros/cancelaciones de Tilopay
-// no podrían reflejarse en Monexity de forma segura.
-export function isTilopayRecurringEnabled() {
-  return isTilopayWebhookVerificationConfigured();
-}
-
 export class TilopayExistingSubscriptionError extends Error {
   constructor() {
     super("TILOPAY_EXISTING_SUBSCRIPTION_OTHER_PROVIDER");
@@ -182,19 +176,23 @@ export async function getTilopayRecurrentRegistration(input: {
 }) {
   const remotePlanId = getTilopayRemotePlanId(input.planId, input.billingCycle);
   const admin = createAdminClient();
-  const { data: open } = await admin
+  if (!repeatPilot(input.companyId) || remotePlanId !== "9868" || input.amount !== 3.99) throw new Error("REPEAT_DISABLED");
+  const { data: open, error: lookupError } = await admin
     .from("billing_subscriptions")
-    .select("id, provider")
+    .select("id, provider, status, external_subscription_id")
     .eq("company_id", input.companyId)
     .in("status", ["pending", "active", "past_due", "cancel_requested"])
     .maybeSingle();
 
-  // Una relación recurrente abierta con otro proveedor debe cerrarse antes
-  // (los cobros de ese proveedor no se detienen desde aquí).
-  if (open && open.provider !== "tilopay") throw new TilopayExistingSubscriptionError();
+  if (lookupError) throw lookupError;
+  const externalId = buildTilopayExternalSubscriptionId(remotePlanId, input.email);
+  if (open && (open.provider !== "tilopay" || open.status !== "pending" ||
+      open.external_subscription_id !== externalId)) throw new TilopayExistingSubscriptionError();
 
   const urls = await tilopayRecurrentUrl(remotePlanId, input.email);
-  const checkoutUrl = urls.urlRenew ?? urls.urlRegister;
+  const checkoutUrl = registrationLink(urls.urlRegister, urls.urlRenew);
+  if (!checkoutUrl) throw new TilopayExistingSubscriptionError();
+  if (open) return { url: checkoutUrl, remotePlanId };
   // Identidad con la que llegan los webhooks: plan remoto + email.
   const relation = {
     external_subscription_id: buildTilopayExternalSubscriptionId(remotePlanId, input.email),
@@ -209,13 +207,13 @@ export async function getTilopayRecurrentRegistration(input: {
   };
 
   // La relación se activa solo con eventos verificados (subscribe/payment).
-  const { error } = open
-    ? await admin.from("billing_subscriptions").update(relation).eq("id", open.id)
-    : await admin
-        .from("billing_subscriptions")
+  const { error } = await admin.from("billing_subscriptions")
         .insert({ ...relation, company_id: input.companyId, provider: "tilopay", status: "pending" });
 
   if (error) throw new Error("TILOPAY_SUBSCRIPTION_SAVE_FAILED");
 
   return { url: checkoutUrl, remotePlanId };
 }
+
+// El flujo general sigue cerrado fuera del piloto.
+export function isTilopayRecurringEnabled() { return false; }
