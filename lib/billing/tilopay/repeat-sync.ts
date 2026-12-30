@@ -40,7 +40,7 @@ export async function syncRepeatTest(eventId?: string) {
     const end = new Date(local.getTime()+18000000).toISOString();
     const proof = evaluateTilopayConsult({orderNumber:order,amount:3.99,currency:"USD",environment:"TEST"},await tilopayConsult(order));
     if (proof.result !== "succeeded" || !proof.transactionId) continue;
-    const [people,payments] = await repeatHistory("9868");
+    const [people,payments] = await repeatHistory("9868", email);
     if (!repeatProof(people,payments,email,order,proof.transactionId,local.toISOString().slice(0,10))) continue;
     const result = await db.rpc("credit_tilopay_repeat_test",{p_event:event.id,p_sub:sub.id,
       p_tx:proof.transactionId,p_order:order,p_start:start,p_end:end});

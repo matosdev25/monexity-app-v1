@@ -1,4 +1,5 @@
 import "server-only";
+import { subscriberHistory } from "./repeat-history";
 import { historyRows } from "./repeat-diagnostics";
 
 import { getTilopayConfig, type TilopayConfig } from "./config";
@@ -158,11 +159,11 @@ export async function tilopayRecurrentUrl(remotePlanId: string, email: string) {
   return { urlRegister: urlRegister || null, urlRenew: urlRenew || null };
 }
 
-export async function repeatHistory(id: string) {
+export async function repeatHistory(planId: string, email: string) {
   const {apiKey} = getTilopayConfig();
-  async function list(path: string, field: string) {
+  async function list(path: string, field: string, id: string) {
     const {status,data} = await authorizedPost("/api/v1/"+path,{key:apiKey,id},path);
     return historyRows(path,field,status,data);
   }
-  return Promise.all([list("getSuscriptorRepeat","suscriptor"),list("getSuscriptorPayments","data")]);
+  return subscriberHistory(planId, email, list);
 }
