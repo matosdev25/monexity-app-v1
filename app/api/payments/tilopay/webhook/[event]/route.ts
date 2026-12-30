@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { syncRepeatTest } from "@/lib/billing/tilopay/repeat-sync";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { recordProviderEvent } from "@/lib/billing/events";
@@ -39,6 +41,7 @@ export async function POST(
   const admin = createAdminClient();
 
   try {
+    let savedId = "";
     const result = await handleTilopayWebhook(
       {
         eventType,
@@ -55,6 +58,7 @@ export async function POST(
             signatureValid: input.signatureValid,
             payload: input.payload,
           });
+          savedId = recorded.id;
           return { id: recorded.id, duplicate: recorded.duplicate, processingStatus: recorded.processingStatus };
         },
         // Solo se invoca con firma válida y, para cobros, con consult confirmado.
@@ -88,6 +92,12 @@ export async function POST(
       }
     );
 
+    if (savedId && eventType === "webhook_payment" && !result.duplicate && config?.expectedEnvironment === "TEST") {
+      after(async () => {
+        try { await syncRepeatTest(savedId); }
+        catch { console.error("Tilopay Repeat TEST pending reconciliation"); }
+      });
+    }
     return NextResponse.json(
       { received: result.httpStatus === 200, duplicate: result.duplicate },
       { status: result.httpStatus }

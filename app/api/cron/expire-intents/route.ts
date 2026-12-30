@@ -1,3 +1,4 @@
+import { syncRepeatTest } from "@/lib/billing/tilopay/repeat-sync";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -23,5 +24,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: purgeError.message, expired: data ?? 0 }, { status: 500 });
   }
 
+  if (process.env.TILOPAY_EXPECTED_ENV === "TEST") {
+    try { await syncRepeatTest(); }
+    catch { console.error("Tilopay Repeat TEST retry failed"); }
+  }
   return NextResponse.json({ expired: data ?? 0, purged: purged ?? 0 });
 }
