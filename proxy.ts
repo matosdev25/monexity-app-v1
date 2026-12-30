@@ -18,6 +18,14 @@ const PUBLIC_ROUTES = [
 // Next.js 16: convención Proxy (antes middleware.ts). Corre en Node.js; no admite `runtime`.
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  // El retorno de Repeat incluye code=1 y datos del pago. No enviarlos a
+  // Supabase como código de autenticación ni usarlos para conceder acceso.
+  if (request.method === "GET" && pathname === "/dashboard/billing" &&
+      request.nextUrl.searchParams.has("tpt") && request.nextUrl.searchParams.has("code")) {
+    const clean = request.nextUrl.clone();
+    clean.search = "";
+    return NextResponse.redirect(clean);
+  }
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-pathname", pathname);
   requestHeaders.set("x-search", request.nextUrl.search);
@@ -60,6 +68,8 @@ export async function proxy(request: NextRequest) {
           cookiesToSet.forEach(({ name, value }) =>
             request.cookies.set(name, value)
           );
+          // Propagar al layout las cookies renovadas en esta misma solicitud.
+          requestHeaders.set("cookie", request.cookies.toString());
           response = NextResponse.next({ request: { headers: requestHeaders } });
           cookiesToSet.forEach(({ name, value, options }) =>
             response.cookies.set(name, value, options)
@@ -73,7 +83,15 @@ export async function proxy(request: NextRequest) {
       error: userError,
     } = await supabase.auth.getUser();
 
-    if (userError) return response;
+    if (userError) {
+      if (pathname !== "/dashboard/billing" || user) return response;
+      const login = request.nextUrl.clone();
+      login.pathname = "/auth/login";
+      login.search = "";
+      const redirect = NextResponse.redirect(login);
+      for (const cookie of response.cookies.getAll()) redirect.cookies.set(cookie);
+      return redirect;
+    }
 
     const isPublicRoute =
       pathname === "/" || PUBLIC_ROUTES.some((route) => pathname.startsWith(route));
