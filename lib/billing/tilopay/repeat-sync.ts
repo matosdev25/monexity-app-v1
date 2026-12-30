@@ -1,3 +1,4 @@
+import { dbFailure } from "./repeat-diagnostics";
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getTilopayConfig, getTilopayRemotePlanId } from "./config";
@@ -17,15 +18,16 @@ export async function syncRepeatTest(eventId?: string) {
     .order("received_at",{ascending:false}).limit(10);
   if (eventId) query = query.eq("id",eventId);
   const {data,error} = await query;
-  if (error) throw Error("REPEAT_EVENTS");
+  if (error) throw dbFailure("events",error);
   for (const event of data ?? []) {
     const body = event.payload?.body;
     const email = String(body?.email ?? "").trim().toLowerCase();
     const order = String(body?.orderNumber ?? "");
     if (!email || !/^PFC031966-PRE\d+$/.test(order)) continue;
-    const {data: sub} = await db.from("billing_subscriptions")
+    const {data: sub,error: subError} = await db.from("billing_subscriptions")
       .select("id,current_period_end,created_at").eq("provider","tilopay")
-      .eq("external_subscription_id","plan:9868:" + email).in("status",["active","pending"]).single();
+      .eq("external_subscription_id","plan:9868:" + email).in("status",["active","pending"]).maybeSingle();
+    if (subError) throw dbFailure("link",subError);
     if (!sub || Date.parse(sub.created_at)>Date.parse(event.received_at)) continue;
     const start = sub.current_period_end ?? event.received_at;
     if (Math.abs(Date.parse(start)-Date.parse(event.received_at))>86400000) continue;
@@ -42,6 +44,6 @@ export async function syncRepeatTest(eventId?: string) {
     if (!repeatProof(people,payments,email,order,proof.transactionId,local.toISOString().slice(0,10))) continue;
     const result = await db.rpc("credit_tilopay_repeat_test",{p_event:event.id,p_sub:sub.id,
       p_tx:proof.transactionId,p_order:order,p_start:start,p_end:end});
-    if (result.error) throw Error("REPEAT_CREDIT");
+    if (result.error) throw dbFailure("credit",result.error);
   }
 }

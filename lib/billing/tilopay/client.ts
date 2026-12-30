@@ -1,4 +1,5 @@
 import "server-only";
+import { historyRows } from "./repeat-diagnostics";
 
 import { getTilopayConfig, type TilopayConfig } from "./config";
 import { TilopayRequestError, TilopayTimeoutError } from "./core";
@@ -161,9 +162,7 @@ export async function repeatHistory(id: string) {
   const {apiKey} = getTilopayConfig();
   async function list(path: string, field: string) {
     const {status,data} = await authorizedPost("/api/v1/"+path,{key:apiKey,id},path);
-    const rows = data?.[field];
-    if (status !== 200 || String(data?.type) !== "200" || !Array.isArray(rows)) throw Error("REPEAT_HISTORY");
-    return rows as Record<string, unknown>[];
+    return historyRows(path,field,status,data);
   }
   return Promise.all([list("getSuscriptorRepeat","suscriptor"),list("getSuscriptorPayments","data")]);
 }
