@@ -78,7 +78,7 @@ export async function POST(req: NextRequest) {
         .eq("period_end",sub.current_period_end).maybeSingle();
       if (paymentError) throw dbFailure("payment",paymentError);
       if (!payment) throw new RepeatFailure("payment","PENDING");
-      const [people, payments] = await repeatHistory("9868");
+      const [people, payments] = await repeatHistory("9868", email);
       const end = new Date(Date.parse(sub.current_period_end)-18000000).toISOString().slice(0,10);
       const mismatch = repeatMismatch(people,payments,email,payment.provider_order_id,
         payment.provider_transaction_id,end);
