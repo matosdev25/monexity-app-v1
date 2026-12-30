@@ -1,16 +1,19 @@
+import { repeatPilot } from "@/lib/billing/tilopay/repeat-guard";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { syncRepeatTest } from "@/lib/billing/tilopay/repeat-sync";
+import { repeatHistory } from "@/lib/billing/tilopay/client";
+import { repeatProof } from "@/lib/billing/tilopay/repeat-proof";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { resolveTilopayCharge, TilopayConfigError } from "@/lib/billing/tilopay/core";
 import { getTilopayConfig, getTilopayRemotePlanId } from "@/lib/billing/tilopay/config";
 import {
   getTilopayRecurrentRegistration,
-  isTilopayRecurringEnabled,
+
   TilopayExistingSubscriptionError,
 } from "@/lib/billing/tilopay/service";
 
 // URL de registro/renovación de cobro recurrente (POST /api/v1/recurrentUrl).
-// Solo dueño. Bloqueada mientras los webhooks recurrentes no puedan verificarse:
-// sin firma válida Monexity no podría reflejar cobros ni cancelaciones.
 export async function POST(req: NextRequest) {
   const supabase = await createClient();
   const {
@@ -50,14 +53,38 @@ export async function POST(req: NextRequest) {
     throw error;
   }
 
-  if (!isTilopayRecurringEnabled() || !user.email) {
-    return NextResponse.json(
-      { error: "El cobro recurrente estará disponible cuando se habilite la verificación de webhooks de Tilopay." },
-      { status: 409 }
-    );
+  if (!repeatPilot(companyId) || !user.email || !user.email_confirmed_at ||
+      charge.plan.id !== "emprende" || charge.billingCycle !== "monthly" || charge.amount !== 3.99) {
+    return NextResponse.json({error:"Registro de prueba no disponible."},{status:403});
   }
 
   try {
+    const db = createAdminClient();
+    const {data: company,error} = await db.from("companies").select("current_period_ends_at,is_blocked")
+      .eq("id",companyId).eq("owner_user_id",user.id).single();
+    if (error || !company || company.is_blocked) return NextResponse.json({error:"Sin acceso."},{status:403});
+    const email = user.email.trim().toLowerCase();
+    if (body.action === "verify") {
+      await syncRepeatTest();
+      const {data: sub} = await db.from("billing_subscriptions").select("id,current_period_end")
+        .eq("company_id",companyId).eq("provider","tilopay").eq("status","active")
+        .eq("external_subscription_id","plan:9868:"+email).maybeSingle();
+      if (!sub?.current_period_end) return NextResponse.json({verified:false});
+      const {data: payment} = await db.from("payment_intents").select("provider_order_id,provider_transaction_id")
+        .eq("billing_subscription_id",sub.id).eq("provider","tilopay").eq("status","paid")
+        .eq("period_end",sub.current_period_end).single();
+      if (!payment) return NextResponse.json({verified:false});
+      const [people, payments] = await repeatHistory("9868");
+      const end = new Date(Date.parse(sub.current_period_end)-18000000).toISOString().slice(0,10);
+      return NextResponse.json({verified:repeatProof(people,payments,email,payment.provider_order_id,
+        payment.provider_transaction_id,end)});
+    }
+    if (body.action !== "register" || Date.parse(company.current_period_ends_at ?? "") > Date.now()) {
+      return NextResponse.json({error:"Revisa tu membresía actual antes de suscribirte."},{status:409});
+    }
+    const pending = await db.from("payment_intents").select("id").eq("company_id",companyId)
+      .in("status",["pending","claimed","awaiting_verification","manual_review"]).limit(1);
+    if (pending.error || pending.data?.length) return NextResponse.json({error:"Hay un pago pendiente de revisión."},{status:409});
     const registration = await getTilopayRecurrentRegistration({
       companyId,
       planId: charge.plan.id,
@@ -69,7 +96,7 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     if (error instanceof TilopayExistingSubscriptionError) {
       return NextResponse.json(
-        { error: "Tienes una suscripción activa con otro método de pago. Contáctanos para cambiarla." },
+        { error: "No se abrió otro cobro. Verifica tu suscripción en Tilopay." },
         { status: 409 }
       );
     }
