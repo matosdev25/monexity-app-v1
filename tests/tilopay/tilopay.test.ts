@@ -510,3 +510,17 @@ test("periodo mensual/anual por calendario (no días fijos)", () => {
   const expired = getNextCalendarBillingPeriod("2026-01-01T00:00:00.000Z", "annual", now);
   assert.deepEqual(expired, { periodStart: "2026-03-10T12:00:00.000Z", periodEnd: "2027-03-10T12:00:00.000Z" });
 });
+
+test("consult admite el prefijo de prueba solo para la orden MNX esperada", () => {
+  const orderNumber = "PFC031966-" + ORDER;
+  const body = consultBody({ orderNumber });
+  assert.equal(evaluateTilopayConsult(expectation, body).result, "succeeded");
+  for (const other of ["PFC000001-" + ORDER, "X" + orderNumber, orderNumber + "0", orderNumber.slice(0, -1) + "F"]) {
+    assert.equal(evaluateTilopayConsult(expectation, consultBody({ orderNumber: other })).result, "not_found");
+  }
+  assert.equal(evaluateTilopayConsult({ ...expectation, environment: "PROD" },
+    consultBody({ orderNumber, environment: "Prod" })).result, "not_found");
+  assert.equal(evaluateTilopayConsult(expectation, consultBody({ orderNumber, amount: "1.00" })).result, "review");
+  body.response.push(...consultBody({}).response);
+  assert.equal(evaluateTilopayConsult(expectation, body).result, "review");
+});

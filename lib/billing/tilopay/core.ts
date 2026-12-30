@@ -257,10 +257,15 @@ export function evaluateTilopayConsult(
     return { ...base, reasons: ["consult_not_ok"] };
   }
 
+  // Este prefijo solo se ha verificado para la integración de pruebas de Monexity.
+  const testOrder = expected.environment === "TEST" && isValidTilopayOrderNumber(expected.orderNumber)
+    ? `PFC031966-${expected.orderNumber}`
+    : null;
   const entries = (body.response as unknown[]).filter(
     (entry): entry is ConsultEntry =>
       Boolean(entry) && typeof entry === "object" &&
-      String((entry as ConsultEntry).orderNumber ?? "") === expected.orderNumber
+      ((entry as ConsultEntry).orderNumber === expected.orderNumber ||
+        (testOrder !== null && (entry as ConsultEntry).orderNumber === testOrder))
   );
 
   if (entries.length === 0) {
