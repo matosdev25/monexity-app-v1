@@ -1,3 +1,4 @@
+import { repeatNotice } from "@/lib/billing/tilopay/repeat-notice";
 import { dbFailure, describeFailure, RepeatFailure } from "@/lib/billing/tilopay/repeat-diagnostics";
 import { repeatPilot } from "@/lib/billing/tilopay/repeat-guard";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -82,6 +83,10 @@ export async function POST(req: NextRequest) {
       const end = new Date(Date.parse(sub.current_period_end)-18000000).toISOString().slice(0,10);
       const mismatch = repeatMismatch(people,payments,email,payment.provider_order_id,
         payment.provider_transaction_id,end);
+      if (mismatch === "SUBSCRIBER_DETAILS") {
+        const notice = await repeatNotice(companyId,email,sub.id,sub.current_period_end);
+        if (notice) return NextResponse.json({verified:false,pendingReview:true});
+      }
       if (mismatch) throw new RepeatFailure("match",mismatch);
       return NextResponse.json({verified:true});
     }
