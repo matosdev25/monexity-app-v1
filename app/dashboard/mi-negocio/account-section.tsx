@@ -152,10 +152,10 @@ export function AccountSection({ companyId, canCancel, company, latestPayment, p
 
           <div className="rounded-[18px] border border-app bg-app-soft p-4">
             <p className="text-xs font-medium uppercase tracking-[0.14em] text-app-soft">
-              Próxima renovación
+              {company.subscription_cancel_at_period_end ? "Acceso hasta" : "Próxima renovación"}
             </p>
             <p className="mt-2 text-sm font-medium text-app">
-              {formatDate(company.current_period_ends_at)}
+              {company.current_period_ends_at ? new Date(company.current_period_ends_at).toLocaleDateString("es-PA",{timeZone:"America/Panama"}) : "No definido"}
             </p>
           </div>
 
@@ -222,7 +222,7 @@ export function AccountSection({ companyId, canCancel, company, latestPayment, p
         </Link>
 
         {canCancel && !isCancelled && !company.subscription_cancel_at_period_end && (
-          <CancelMembershipButton companyId={companyId} />
+          <CancelMembershipButton companyId={companyId} end={company.current_period_ends_at} />
         )}
       </div>
 
