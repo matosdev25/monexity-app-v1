@@ -186,7 +186,7 @@ export default async function BillingPage({
     : null;
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6 py-6 px-1">
+    <div className="mx-auto w-full max-w-5xl space-y-4 px-1 py-4">
       {/* Header */}
       <div>
         <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-app-soft">
