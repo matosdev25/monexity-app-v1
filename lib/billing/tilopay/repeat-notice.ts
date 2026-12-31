@@ -21,12 +21,16 @@ export async function repeatNotice(companyId: string, email: string, subId: stri
     .eq("company_id",companyId).eq("billing_subscription_id",subId)
     .eq("provider","tilopay").eq("status","paid").eq("period_end",end).maybeSingle();
   if (error || !paid?.period_start) return null;
-  const result = await db.from("billing_provider_events").select("received_at")
+  const {data: company} = await db.from("companies").select("tilopay_notice_cutoff")
+    .eq("id",companyId).maybeSingle();
+  const cutoff = company?.tilopay_notice_cutoff;
+  let events = db.from("billing_provider_events").select("received_at")
     .eq("provider","tilopay").eq("event_type","webhook_rejected")
     .eq("processing_status","received").eq("processing_error","signature_verification_pending")
     .eq("payload->body->>id_plan","9868").eq("payload->body->>email",email)
-    .eq("payload->body->>amount","3.99").gt("received_at",paid.period_start)
-    .order("received_at",{ascending:false}).limit(1).maybeSingle();
+    .eq("payload->body->>amount","3.99").gt("received_at",paid.period_start);
+  if (cutoff) events = events.gt("received_at",cutoff);
+  const result = await events.order("received_at",{ascending:false}).limit(1).maybeSingle();
   if (result.error || !result.data) return null;
   return renewalNotice(end,paid.period_start,result.data.received_at);
 }

@@ -257,6 +257,8 @@ export async function cancelMembership(
   const resume = mode === "resume";
   const uncertain = "No pudimos confirmar el estado de la renovación. Verifica con Tilopay antes de volver a intentarlo.";
   if (resume && !repeatPilot(companyId)) return {success:false,error:"Reactivación no disponible."};
+  // Tomar el límite antes de consultar Tilopay para conservar avisos que lleguen durante la solicitud.
+  const noticeCutoff = new Date().toISOString();
   let pilotEnd: string | undefined;
   if (repeatPilot(companyId)) {
     const failure = { success:false, error:resume ? uncertain : "No pudimos confirmar la pausa en Tilopay. Tu período pagado se conserva. Vuelve a comprobarlo." };
@@ -287,6 +289,7 @@ export async function cancelMembership(
   let update = admin
     .from("companies")
     .update({
+      ...(resume && pilotEnd ? {tilopay_notice_cutoff:noticeCutoff} : {}),
       subscription_cancel_at_period_end: !resume,
       subscription_cancelled_at: resume ? null : new Date().toISOString(),
     })
