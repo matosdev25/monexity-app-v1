@@ -3,7 +3,7 @@
 type Row = Record<string, unknown>;
 export function repeatMismatch(subscribers: Row[], payments: Row[], email: string,
   order: string, transaction: string, end: string) {
-  if (!email || !/^PFC031966-PRE\d+$/.test(order) || !/^\d+$/.test(transaction)) return "ORDER";
+  if (!email || !/^PFC031966-PRE\d+$/.test(order) || !/^[1-9]\d*$/.test(transaction)) return "ORDER";
   const matching = subscribers.filter(s => String(s.email).trim().toLowerCase() === email);
   if (matching.length !== 1) return "SUBSCRIBER_COUNT";
   const s = matching[0];

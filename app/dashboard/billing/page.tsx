@@ -1,3 +1,4 @@
+import { repeatNotice } from "@/lib/billing/tilopay/repeat-notice";
 import { RepeatPanel } from "./repeat-panel";
 import { repeatPilot } from "@/lib/billing/tilopay/repeat-guard";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -146,12 +147,16 @@ export default async function BillingPage({
     : paidPeriodExpired
     ? STATUS_LABELS.expired
     : STATUS_LABELS[status] ?? status;
+  let notice: string | null = null;
   let repeatState = "";
   if (repeatPilot(activeCompanyId) && membership?.role === "owner" && user.email_confirmed_at && user.email) {
     const {data: linked,error} = await createAdminClient().from("billing_subscriptions")
-      .select("status,external_subscription_id").eq("company_id",activeCompanyId)
+      .select("id,status,external_subscription_id,current_period_end").eq("company_id",activeCompanyId)
       .in("status",["active","past_due","pending","cancel_requested"]).maybeSingle();
     if (!error && linked?.external_subscription_id === "plan:9868:"+user.email.trim().toLowerCase()) {
+      if (hasPaidAccess && linked.current_period_end && linked.status === "active") {
+        notice = await repeatNotice(activeCompanyId,user.email.trim().toLowerCase(),linked.id,linked.current_period_end);
+      }
       repeatState = linked.status === "pending" ? "pending" : "active";
     } else if (!error && !linked && !hasPaidAccess && !activeIntent && !yappyIntent) {
       repeatState = "new";
@@ -299,6 +304,7 @@ export default async function BillingPage({
         )}
       </div>
 
+      {notice && <p role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">{notice}</p>}
       {repeatState && <RepeatPanel companyId={activeCompanyId} state={repeatState} />}
       {/* Flujo de pago */}
       <PaymentFlow

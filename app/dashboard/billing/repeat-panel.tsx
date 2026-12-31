@@ -19,7 +19,7 @@ export function RepeatPanel({companyId, state}:{companyId:string;state:string}) 
       const data = await res.json();
       if (!res.ok) { setMessage(data.error || "No se pudo consultar Tilopay."); return; }
       if (action === "register" && data.url) { window.location.assign(data.url); return; }
-      setMessage(data.verified ? "Tilopay confirmó la suscripción y el pago del período actual." :
+      setMessage(data.pendingReview ? "La renovación sigue sin confirmar. No repitas el pago." : data.verified ? "Tilopay confirmó la suscripción y el pago del período actual." :
         "No pudimos verificar el pago y la suscripción juntos. Si ya pagaste, evita repetir el cobro.");
       router.refresh();
     } catch { setMessage("No se pudo consultar Tilopay. Si ya pagaste, vuelve a verificar."); }
