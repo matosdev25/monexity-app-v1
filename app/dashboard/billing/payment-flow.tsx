@@ -399,7 +399,7 @@ export function PaymentFlow({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="@container space-y-4">
       <div>
         <p className="text-sm font-medium text-app-muted">
           {isActive || isTrialing ? "Cambiar plan" : "Elige tu plan"}
@@ -469,7 +469,7 @@ export function PaymentFlow({
         ))}
       </div>
 
-      <div className="space-y-2">
+      <div className="grid grid-cols-1 gap-3 @min-[600px]:grid-cols-3">
         {PLANS.map((plan) => {
           const price = billingCycle === "monthly" ? plan.priceMonthly : plan.priceAnnual;
           const selected = selectedPlan === plan.id;
@@ -478,36 +478,28 @@ export function PaymentFlow({
           return (
             <button
               key={plan.id}
+              aria-pressed={selected}
               type="button"
               onClick={() => handlePlanChange(plan.id)}
               disabled={paymentPlanLocked}
               className={[
-                "w-full rounded-[22px] border p-4 text-left transition-[background-color,border-color,opacity,transform] duration-[180ms] ease-[cubic-bezier(0.16,1,0.3,1)] disabled:cursor-not-allowed disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/50",
+                "flex w-full min-w-0 flex-col rounded-[22px] border p-4 text-left transition-[background-color,border-color,opacity,transform] duration-[180ms] ease-[cubic-bezier(0.16,1,0.3,1)] disabled:cursor-not-allowed disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/50",
                 selected || isCurrentPlan
                   ? "border-sky-400 bg-sky-50 dark:border-cyan-500 dark:bg-cyan-500/10"
                   : "border-app bg-app-soft hover:border-app-strong active:scale-[0.99]",
               ].join(" ")}
             >
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="font-semibold text-app">{plan.name}</p>
-                  <p className="mt-0.5 text-xs text-app-muted">{plan.tagline}</p>
-                </div>
-                <div className="shrink-0 text-right">
-                  <p className="font-semibold text-app">{price}</p>
-                  <p className="text-[11px] text-app-soft">
-                    {billingCycle === "monthly" ? "/mes" : "/año"}
-                  </p>
-                </div>
-              </div>
-              {isCurrentPlan && (
-                <span className="mt-2 inline-block rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700 dark:bg-cyan-500/15 dark:text-cyan-300">
-                  Plan actual
-                </span>
-              )}
-              {plan.highlight && (
-                <span className="mt-2 ml-2 inline-block rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700 dark:bg-cyan-500/15 dark:text-cyan-300">
-                  Más popular
+              <span className="flex w-full flex-wrap items-baseline justify-between gap-x-2 gap-y-1 font-semibold text-app">
+                <span>{plan.name}</span>
+                <span className="whitespace-nowrap">{price} <span className="text-[11px] font-normal text-app-muted">
+                  {billingCycle === "monthly" ? "/mes" : "/año"}
+                </span></span>
+              </span>
+              <span className="mt-1 block text-xs leading-5 text-app-muted">{plan.tagline}</span>
+              {(isCurrentPlan || plan.highlight) && (
+                <span className="mt-auto flex flex-wrap gap-1 pt-2 text-[11px] font-semibold text-sky-700 dark:text-cyan-300">
+                  {isCurrentPlan && <span className="rounded-full bg-sky-100 px-2 py-0.5 dark:bg-cyan-500/15">Plan actual</span>}
+                  {plan.highlight && <span className="rounded-full bg-sky-100 px-2 py-0.5 dark:bg-cyan-500/15">Más popular</span>}
                 </span>
               )}
             </button>
