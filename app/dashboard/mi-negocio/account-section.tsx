@@ -4,6 +4,7 @@ import { formatShortDate } from "../../../lib/date-format";
 import { formatCurrency } from "../../../lib/currency-format";
 import { hasValidTrialToday, isTrialEndingToday } from "../../../lib/memberships/app-access";
 import { CancelMembershipButton } from "./cancel-membership-button";
+import { DeleteAccountForm } from "./delete-account-form";
 
 type AccountSectionProps = {
   companyId: string;
@@ -56,6 +57,7 @@ const STATUS_LABELS: Record<string, string> = {
 
 const PAYMENT_PROVIDER_LABELS: Record<string, string> = {
   paguelofacil: "PagueloFácil",
+  tilopay: "Tarjeta (Tilopay)",
   yappy_manual: "Yappy",
 };
 
@@ -150,10 +152,10 @@ export function AccountSection({ companyId, canCancel, company, latestPayment, p
 
           <div className="rounded-[18px] border border-app bg-app-soft p-4">
             <p className="text-xs font-medium uppercase tracking-[0.14em] text-app-soft">
-              Próxima renovación
+              {company.subscription_cancel_at_period_end ? "Acceso hasta" : "Próxima renovación"}
             </p>
             <p className="mt-2 text-sm font-medium text-app">
-              {formatDate(company.current_period_ends_at)}
+              {company.current_period_ends_at ? new Date(company.current_period_ends_at).toLocaleDateString("es-PA",{timeZone:"America/Panama"}) : "No definido"}
             </p>
           </div>
 
@@ -220,9 +222,11 @@ export function AccountSection({ companyId, canCancel, company, latestPayment, p
         </Link>
 
         {canCancel && !isCancelled && !company.subscription_cancel_at_period_end && (
-          <CancelMembershipButton companyId={companyId} />
+          <CancelMembershipButton companyId={companyId} end={company.current_period_ends_at} />
         )}
       </div>
+
+      <DeleteAccountForm />
     </section>
   );
 }

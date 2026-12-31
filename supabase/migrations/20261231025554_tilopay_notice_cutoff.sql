@@ -1,0 +1,2 @@
+alter table public.companies add column if not exists tilopay_notice_cutoff timestamptz;
+comment on column public.companies.tilopay_notice_cutoff is 'Hide Repeat rejection notices through this cutoff after verified reactivation. Does not change payment state.';

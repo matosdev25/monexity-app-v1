@@ -1,10 +1,18 @@
+import { CancelMembershipButton } from "../mi-negocio/cancel-membership-button";
+import { repeatNotice } from "@/lib/billing/tilopay/repeat-notice";
+import { RepeatPanel } from "./repeat-panel";
+import { repeatPilot } from "@/lib/billing/tilopay/repeat-guard";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { PLAN_MAP } from "@/lib/plans/plans";
 import { formatShortDate } from "@/lib/date-format";
-import { hasValidTrialToday, isTrialEndingToday } from "@/lib/memberships/app-access";
+import { hasValidPaidPeriod, hasValidTrialToday, isTrialEndingToday } from "@/lib/memberships/app-access";
 import { PaymentFlow } from "./payment-flow";
+import { TilopayReturnStatus } from "./tilopay-return-status";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const metadata = { title: "Plan y facturación — Monexity" };
 
@@ -31,7 +39,7 @@ const PLAN_LABELS: Record<string, string> = {
 export default async function BillingPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ pf?: string; reason?: string; trialPlanUpdated?: string }>;
+  searchParams?: Promise<{ pf?: string; reason?: string; trialPlanUpdated?: string; tilopay?: string; intent?: string }>;
 }) {
   const params = searchParams ? await searchParams : {};
   const supabase = await createClient();
@@ -92,9 +100,10 @@ export default async function BillingPage({
     .from("payment_intents")
     .select("id, status, exact_amount, expires_at, plan_id, billing_cycle, checkout_url")
     .eq("company_id", activeCompanyId)
-    .eq("provider", "paguelofacil")
+    .eq("provider", "tilopay")
     .in("status", ["pending", "claimed", "awaiting_verification"])
-    .gt("expires_at", new Date().toISOString())
+    // Un pago en verificación sigue visible aunque haya vencido: nunca se abandona.
+    .or(`expires_at.gt.${new Date().toISOString()},status.eq.awaiting_verification`)
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -126,7 +135,8 @@ export default async function BillingPage({
 
   const isActive = status === "active";
   const isPaid = status === "paid";
-  const hasPaidAccess = isActive || isPaid;
+  const hasPaidAccess = hasValidPaidPeriod(company);
+  const paidPeriodExpired = (isActive || isPaid) && !hasPaidAccess;
   const isTrialing = status === "trialing";
   const hasValidTrial = isTrialing && hasValidTrialToday(trialEnd);
   const trialEnded = isTrialing && !hasValidTrial;
@@ -135,12 +145,37 @@ export default async function BillingPage({
     ? "Pago pendiente de confirmación"
     : trialEnded
     ? "Prueba vencida"
+    : paidPeriodExpired
+    ? STATUS_LABELS.expired
     : STATUS_LABELS[status] ?? status;
+  let notice: string | null = null;
+  let repeatState = "";
+  if (repeatPilot(activeCompanyId) && membership?.role === "owner" && user.email_confirmed_at && user.email) {
+    const {data: linked,error} = await createAdminClient().from("billing_subscriptions")
+      .select("id,status,external_subscription_id,current_period_end").eq("company_id",activeCompanyId)
+      .in("status",["active","past_due","pending","cancel_requested"]).maybeSingle();
+    if (!error && linked?.external_subscription_id === "plan:9868:"+user.email.trim().toLowerCase()) {
+      if (!subscriptionMetadata?.subscription_cancel_at_period_end && hasPaidAccess && linked.current_period_end && linked.status === "active") {
+        notice = await repeatNotice(activeCompanyId,user.email.trim().toLowerCase(),linked.id,linked.current_period_end);
+      }
+      repeatState = linked.status === "pending" ? "pending" : "active";
+    } else if (!error && !linked && !hasPaidAccess && !activeIntent && !yappyIntent) {
+      repeatState = "new";
+    }
+  }
   const needsPayment = !hasPaidAccess && !hasValidTrial;
   const currentPlanName = PLAN_LABELS[planId ?? ""] ?? "seleccionado";
   const updatedTrialPlanName = params.trialPlanUpdated
     ? PLAN_MAP[params.trialPlanUpdated]?.name ?? null
     : null;
+
+  // Verificación Tilopay: al volver del checkout o si hay un pago en verificación.
+  const tilopayVerifyIntentId =
+    params.tilopay === "return" && UUID_RE.test(params.intent ?? "")
+      ? params.intent!
+      : activeIntent?.status === "awaiting_verification"
+      ? activeIntent.id
+      : null;
 
   const daysLeft = periodEnd
     ? Math.ceil((new Date(periodEnd).getTime() - nowTime) / 86_400_000)
@@ -151,7 +186,7 @@ export default async function BillingPage({
     : null;
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6 py-6 px-1">
+    <div className="mx-auto w-full max-w-5xl space-y-4 px-1 py-4">
       {/* Header */}
       <div>
         <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-app-soft">
@@ -168,9 +203,23 @@ export default async function BillingPage({
         </div>
       )}
 
-      {params.pf === "error" && (
+      {params.pf === "error" && params.reason === "payment_in_review" && (
+        <div className="rounded-[22px] border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-700 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300">
+          Recibimos tu pago, pero tu período ya estaba cubierto. Lo estamos revisando; no vuelvas a pagar, te contactaremos.
+        </div>
+      )}
+
+      {params.pf === "error" && params.reason !== "payment_in_review" && (
         <div className="rounded-[22px] border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">
           No pudimos confirmar el pago automáticamente. Intenta nuevamente o contáctanos.
+        </div>
+      )}
+
+      {tilopayVerifyIntentId && <TilopayReturnStatus key={tilopayVerifyIntentId} intentId={tilopayVerifyIntentId} />}
+
+      {params.tilopay === "error" && (
+        <div className="rounded-[22px] border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">
+          No pudimos identificar el pago al volver de Tilopay. Si se realizó un cargo, no vuelvas a pagar y contáctanos.
         </div>
       )}
 
@@ -197,7 +246,10 @@ export default async function BillingPage({
 
       {subscriptionMetadata?.subscription_cancel_at_period_end && (
         <div className="rounded-[22px] border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">
-          Tu cancelación está programada para el final del período actual.
+          {repeatState === "active" && hasPaidAccess && periodEnd ? <>
+            Renovación desactivada. Tienes acceso hasta el {new Date(periodEnd).toLocaleDateString("es-PA",{timeZone:"America/Panama",day:"numeric",month:"long",year:"numeric"})}.
+            <CancelMembershipButton companyId={activeCompanyId} end={periodEnd} resume />
+          </> : "Tu cancelación está programada para el final del período actual."}
         </div>
       )}
 
@@ -233,7 +285,7 @@ export default async function BillingPage({
           </span>
         </div>
 
-        {hasPaidAccess && daysLeft !== null && (
+        {!subscriptionMetadata?.subscription_cancel_at_period_end && hasPaidAccess && daysLeft !== null && (
           <p className="mt-3 text-sm text-app-muted">
             {daysLeft > 0
               ? `Acceso garantizado por ${daysLeft} día${daysLeft !== 1 ? "s" : ""} más.`
@@ -256,6 +308,9 @@ export default async function BillingPage({
         )}
       </div>
 
+      {notice && <p role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">{notice}</p>}
+      {repeatState && !subscriptionMetadata?.subscription_cancel_at_period_end && <RepeatPanel companyId={activeCompanyId} state={repeatState} />}
+      {repeatState === "active" && !subscriptionMetadata?.subscription_cancel_at_period_end && hasPaidAccess && <CancelMembershipButton companyId={activeCompanyId} end={periodEnd} />}
       {/* Flujo de pago */}
       <PaymentFlow
         companyId={activeCompanyId}

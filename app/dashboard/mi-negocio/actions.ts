@@ -1,8 +1,12 @@
 "use server";
+import { repeatPilot } from "@/lib/billing/tilopay/repeat-guard";
+import { confirmRepeatPause } from "@/lib/billing/tilopay/repeat-pause";
+import { pauseRepeatSubscriber, resumeRepeatSubscriber, repeatHistory } from "@/lib/billing/tilopay/client";
 
 import { randomUUID } from "crypto";
 import { revalidatePath } from "next/cache";
 import { createClient } from "../../../lib/supabase/server";
+import { createAdminClient } from "../../../lib/supabase/admin";
 import { PLAN_MAP } from "../../../lib/plans/plans";
 import type { CompanyPaymentMethod, UpdateBusinessState } from "./types";
 
@@ -215,7 +219,7 @@ function isValidUrl(value: string) {
 }
 
 export async function cancelMembership(
-  companyId: string
+  companyId: string, mode: "cancel" | "resume" = "cancel", expectedEnd?: string
 ): Promise<CancelMembershipResult> {
   const supabase = await createClient();
   const {
@@ -247,18 +251,56 @@ export async function cancelMembership(
     return { success: false, error: "No tienes permisos para cancelar esta membresía." };
   }
 
-  const { data: updatedCompany, error: updateError } = await supabase
+  // Campos de suscripción protegidos por privilegios de columna: solo service_role.
+  const admin = createAdminClient();
+
+  const resume = mode === "resume";
+  const uncertain = "No pudimos confirmar el estado de la renovación. Verifica con Tilopay antes de volver a intentarlo.";
+  if (resume && !repeatPilot(companyId)) return {success:false,error:"Reactivación no disponible."};
+  // Tomar el límite antes de consultar Tilopay para conservar avisos que lleguen durante la solicitud.
+  const noticeCutoff = new Date().toISOString();
+  let pilotEnd: string | undefined;
+  if (repeatPilot(companyId)) {
+    const failure = { success:false, error:resume ? uncertain : "No pudimos confirmar la pausa en Tilopay. Tu período pagado se conserva. Vuelve a comprobarlo." };
+    try {
+      const email = user.email?.trim().toLowerCase();
+      if (!email || !user.email_confirmed_at || role !== "owner") return failure;
+      const {data: company} = await admin.from("companies")
+        .select("current_period_ends_at,subscription_cancel_at_period_end")
+        .eq("id",companyId).eq("owner_user_id",user.id).single();
+      if (!company?.current_period_ends_at) return failure;
+      if (resume && (!company.subscription_cancel_at_period_end ||
+          Date.parse(expectedEnd ?? "") !== Date.parse(company.current_period_ends_at))) return failure;
+      const {data: sub} = await admin.from("billing_subscriptions").select("id")
+        .eq("company_id",companyId).eq("provider","tilopay").eq("status","active")
+        .eq("current_period_end",company.current_period_ends_at)
+        .eq("external_subscription_id","plan:9868:"+email).single();
+      if (!sub) return failure;
+      const {data: paid} = await admin.from("payment_intents").select("provider_transaction_id")
+        .eq("billing_subscription_id",sub.id).eq("company_id",companyId)
+        .eq("period_end",company.current_period_ends_at).eq("provider","tilopay").eq("status","paid").single();
+      if (!paid?.provider_transaction_id || !await confirmRepeatPause(email, String(paid.provider_transaction_id),
+          () => repeatHistory("9868",email), pauseRepeatSubscriber,
+          resume ? {end:company.current_period_ends_at, activate:resumeRepeatSubscriber} : undefined)) return failure;
+      if (!resume && company.subscription_cancel_at_period_end) return {success:true};
+      pilotEnd = company.current_period_ends_at;
+    } catch { return failure; }
+  }
+  let update = admin
     .from("companies")
     .update({
-      subscription_cancel_at_period_end: true,
-      subscription_cancelled_at: new Date().toISOString(),
+      ...(resume && pilotEnd ? {tilopay_notice_cutoff:noticeCutoff} : {}),
+      subscription_cancel_at_period_end: !resume,
+      subscription_cancelled_at: resume ? null : new Date().toISOString(),
     })
-    .eq("id", companyId)
+    .eq("id", companyId);
+  if (pilotEnd) update = update.eq("owner_user_id",user.id).eq("current_period_ends_at",pilotEnd);
+  const {data: updatedCompany,error: updateError} = await update
     .select("id")
     .maybeSingle();
 
   if (updateError || !updatedCompany) {
-    return { success: false, error: "No se pudo cancelar la membresía. Intenta nuevamente." };
+    return { success: false, error: resume ? uncertain : pilotEnd ? "Tilopay confirmó la pausa. Vuelve a cancelar para sincronizar Monexity." : "No se pudo cancelar la membresía. Intenta nuevamente." };
   }
 
   revalidatePath("/dashboard");
