@@ -1,3 +1,4 @@
+import { CancelMembershipButton } from "../mi-negocio/cancel-membership-button";
 import { repeatNotice } from "@/lib/billing/tilopay/repeat-notice";
 import { RepeatPanel } from "./repeat-panel";
 import { repeatPilot } from "@/lib/billing/tilopay/repeat-guard";
@@ -154,7 +155,7 @@ export default async function BillingPage({
       .select("id,status,external_subscription_id,current_period_end").eq("company_id",activeCompanyId)
       .in("status",["active","past_due","pending","cancel_requested"]).maybeSingle();
     if (!error && linked?.external_subscription_id === "plan:9868:"+user.email.trim().toLowerCase()) {
-      if (hasPaidAccess && linked.current_period_end && linked.status === "active") {
+      if (!subscriptionMetadata?.subscription_cancel_at_period_end && hasPaidAccess && linked.current_period_end && linked.status === "active") {
         notice = await repeatNotice(activeCompanyId,user.email.trim().toLowerCase(),linked.id,linked.current_period_end);
       }
       repeatState = linked.status === "pending" ? "pending" : "active";
@@ -305,7 +306,8 @@ export default async function BillingPage({
       </div>
 
       {notice && <p role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">{notice}</p>}
-      {repeatState && <RepeatPanel companyId={activeCompanyId} state={repeatState} />}
+      {repeatState && !subscriptionMetadata?.subscription_cancel_at_period_end && <RepeatPanel companyId={activeCompanyId} state={repeatState} />}
+      {repeatState === "active" && !subscriptionMetadata?.subscription_cancel_at_period_end && hasPaidAccess && <CancelMembershipButton companyId={activeCompanyId} />}
       {/* Flujo de pago */}
       <PaymentFlow
         companyId={activeCompanyId}

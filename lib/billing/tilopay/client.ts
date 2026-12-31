@@ -167,3 +167,10 @@ export async function repeatHistory(planId: string, email: string) {
   }
   return subscriberHistory(planId, email, list);
 }
+
+export async function pauseRepeatSubscriber(id: string) {
+  const config = getTilopayConfig();
+  if (config.expectedEnvironment !== "TEST" || !/^[1-9]\d*$/.test(id)) throw Error("Invalid pilot");
+  await authorizedPost("/api/v1/pauseSuscriptorRepeat",
+    {key:config.apiKey, id_suscriptor:id}, "pauseSuscriptorRepeat");
+}
