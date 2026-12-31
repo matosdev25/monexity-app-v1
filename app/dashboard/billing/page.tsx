@@ -246,7 +246,10 @@ export default async function BillingPage({
 
       {subscriptionMetadata?.subscription_cancel_at_period_end && (
         <div className="rounded-[22px] border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">
-          Tu cancelación está programada para el final del período actual.
+          {repeatState === "active" && hasPaidAccess && periodEnd ? <>
+            Renovación desactivada. Tienes acceso hasta el {new Date(periodEnd).toLocaleDateString("es-PA",{timeZone:"America/Panama",day:"numeric",month:"long",year:"numeric"})}.
+            <CancelMembershipButton companyId={activeCompanyId} end={periodEnd} resume />
+          </> : "Tu cancelación está programada para el final del período actual."}
         </div>
       )}
 
@@ -282,7 +285,7 @@ export default async function BillingPage({
           </span>
         </div>
 
-        {hasPaidAccess && daysLeft !== null && (
+        {!subscriptionMetadata?.subscription_cancel_at_period_end && hasPaidAccess && daysLeft !== null && (
           <p className="mt-3 text-sm text-app-muted">
             {daysLeft > 0
               ? `Acceso garantizado por ${daysLeft} día${daysLeft !== 1 ? "s" : ""} más.`
@@ -307,7 +310,7 @@ export default async function BillingPage({
 
       {notice && <p role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">{notice}</p>}
       {repeatState && !subscriptionMetadata?.subscription_cancel_at_period_end && <RepeatPanel companyId={activeCompanyId} state={repeatState} />}
-      {repeatState === "active" && !subscriptionMetadata?.subscription_cancel_at_period_end && hasPaidAccess && <CancelMembershipButton companyId={activeCompanyId} />}
+      {repeatState === "active" && !subscriptionMetadata?.subscription_cancel_at_period_end && hasPaidAccess && <CancelMembershipButton companyId={activeCompanyId} end={periodEnd} />}
       {/* Flujo de pago */}
       <PaymentFlow
         companyId={activeCompanyId}

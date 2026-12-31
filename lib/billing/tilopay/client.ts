@@ -174,3 +174,10 @@ export async function pauseRepeatSubscriber(id: string) {
   await authorizedPost("/api/v1/pauseSuscriptorRepeat",
     {key:config.apiKey, id_suscriptor:id}, "pauseSuscriptorRepeat");
 }
+
+export async function resumeRepeatSubscriber(id:string, expire:string) {
+  const config = getTilopayConfig();
+  if (config.expectedEnvironment !== "TEST" || !/^[1-9]\d*$/.test(id)) throw Error("Invalid pilot");
+  await authorizedPost("/api/v1/editSuscriptorRepeat",
+    {key:config.apiKey,id,status:"1",expire}, "editSuscriptorRepeat");
+}
